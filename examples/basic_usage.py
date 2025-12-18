@@ -17,10 +17,18 @@ def example_basic_task(lang: str = "cn"):
     msgs = get_messages(lang)
 
     # Configure model endpoint
+    # model_config = ModelConfig(
+    #     base_url="http://localhost:8000/v1",
+    #     model_name="autoglm-phone-9b",
+    #     temperature=0.1,
+    # )
+
+# DashScope 模型配置
     model_config = ModelConfig(
-        base_url="http://localhost:8000/v1",
-        model_name="autoglm-phone-9b",
-        temperature=0.1,
+    base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+    model_name="你的模型ID",                      # DashScope 控制台里的英文模型ID
+    api_key="sk-a3b1ce28b19541db917eee80e05aa3a2",
+    temperature=0.1,
     )
 
     # Configure Agent behavior

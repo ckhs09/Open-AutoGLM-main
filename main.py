@@ -295,22 +295,28 @@ Examples:
     parser.add_argument(
         "--base-url",
         type=str,
-        default=os.getenv("PHONE_AGENT_BASE_URL", "http://localhost:8000/v1"),
-        help="Model API base URL",
+        # 默认使用通义千问 DashScope 的 OpenAI 兼容地址，如需自定义可通过环境变量或命令行参数覆盖
+        default=os.getenv(
+            "PHONE_AGENT_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        ),
+        help="Model API base URL (default: DashScope OpenAI-compatible endpoint)",
     )
 
     parser.add_argument(
         "--model",
         type=str,
-        default=os.getenv("PHONE_AGENT_MODEL", "autoglm-phone-9b"),
-        help="Model name",
+        # 默认使用通义千问 3 VL Flash 对应的模型 ID，如需更换模型可通过环境变量或命令行参数覆盖
+        default=os.getenv("PHONE_AGENT_MODEL", "qwen-vl-max"),
+        help="Model name (default: qwen-vl-max for Qwen-VL on DashScope)",
     )
 
     parser.add_argument(
         "--apikey",
         type=str,
-        default=os.getenv("PHONE_AGENT_API_KEY", "EMPTY"),
-        help="API key for model authentication",
+        # 优先读取 PHONE_AGENT_API_KEY，其次兼容 DashScope 官方示例使用的 DASHSCOPE_API_KEY
+        default=os.getenv("PHONE_AGENT_API_KEY")
+        or os.getenv("DASHSCOPE_API_KEY", "EMPTY"),
+        help="API key for model authentication (PHONE_AGENT_API_KEY or DASHSCOPE_API_KEY)",
     )
 
     parser.add_argument(

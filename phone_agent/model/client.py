@@ -84,14 +84,30 @@ class ModelClient:
         Returns:
             Tuple of (thinking, action).
         """
-        if "<answer>" not in content:
-            return "", content
+        # 1) AutoGLM 默认格式：<think>...</think><answer>...</answer>
+        if "<answer>" in content:
+            parts = content.split("<answer>", 1)
+            thinking = parts[0].replace("<think>", "").replace("</think>", "").strip()
+            action = parts[1].replace("</answer>", "").strip()
+            return thinking, action
 
-        parts = content.split("<answer>", 1)
-        thinking = parts[0].replace("<think>", "").replace("</think>", "").strip()
-        action = parts[1].replace("</answer>", "").strip()
+        # 2) 兼容通义千问等模型的 <tool_call>{ "think": ..., "action": "do(...)" }</tool_call> 格式
+        if "<tool_call>" in content and "</tool_call>" in content:
+            try:
+                tool_block = content.split("<tool_call>", 1)[1].split(
+                    "</tool_call>", 1
+                )[0]
+                tool_block = tool_block.strip()
+                data = json.loads(tool_block)
+                thinking = str(data.get("think") or data.get("thinking") or "").strip()
+                action = str(data.get("action") or "").strip()
+                return thinking, action
+            except Exception:
+                # 回退到原始文本，由后续 parse_action 再尝试解析或报错
+                return "", content
 
-        return thinking, action
+        # 3) 其它情况：直接把完整内容作为 action 交给后续解析
+        return "", content
 
 
 class MessageBuilder:
