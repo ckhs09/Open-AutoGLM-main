@@ -91,16 +91,47 @@ class ModelClient:
             action = parts[1].replace("</answer>", "").strip()
             return thinking, action
 
-        # 2) 兼容通义千问等模型的 <tool_call>{ "think": ..., "action": "do(...)" }</tool_call> 格式
+        # 2) 兼容通义千问等模型的 <tool_call>...</tool_call> 工具调用格式
         if "<tool_call>" in content and "</tool_call>" in content:
             try:
                 tool_block = content.split("<tool_call>", 1)[1].split(
                     "</tool_call>", 1
                 )[0]
                 tool_block = tool_block.strip()
-                data = json.loads(tool_block)
-                thinking = str(data.get("think") or data.get("thinking") or "").strip()
-                action = str(data.get("action") or "").strip()
+
+                # 2.1 单个 JSON 对象：{"think": "...", "action": "do(...)"} 这种
+                try:
+                    data = json.loads(tool_block)
+                    thinking = str(
+                        data.get("think") or data.get("thinking") or ""
+                    ).strip()
+                    action = str(data.get("action") or "").strip()
+                    return thinking, action
+                except Exception:
+                    pass
+
+                # 2.2 多行 JSON：第一行 {"think": ...}，第二行 {"action": "..."} 这种
+                thinking = ""
+                action = ""
+                for line in tool_block.splitlines():
+                    line = line.strip()
+                    if not line or not line.startswith("{"):
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except Exception:
+                        continue
+                    if not thinking and ("think" in obj or "thinking" in obj):
+                        thinking = str(
+                            obj.get("think") or obj.get("thinking") or ""
+                        ).strip()
+                    if not action and "action" in obj:
+                        action = str(obj.get("action") or "").strip()
+
+                if thinking or action:
+                    return thinking, action
+
+                # 2.3 实在解析不了，就回退到原始文本
                 return thinking, action
             except Exception:
                 # 回退到原始文本，由后续 parse_action 再尝试解析或报错

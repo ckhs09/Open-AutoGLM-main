@@ -9,6 +9,10 @@
     👋 加入我们的 <a href="resources/WECHAT.md" target="_blank">微信</a> 社区
 </p>
 
+> 📌 **二次开发说明**: 本项目基于原始 [Open-AutoGLM](https://github.com/zai-org/Open-AutoGLM) 项目进行了二次开发，新增了任务规划、OCR 文字定位等功能。详细差异说明请查看：
+> - [差异对比文档](DIFFERENCES.md) - 快速了解核心差异
+> - [变更日志](CHANGELOG.md) - 详细的变更说明
+
 ## 项目介绍
 
 Phone Agent 是一个基于 AutoGLM 构建的手机端智能助理框架，它能够以多模态方式理解手机屏幕内容，并通过自动化操作帮助用户完成任务。系统通过

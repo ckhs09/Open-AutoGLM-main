@@ -1,5 +1,6 @@
 """Action handler for processing AI model outputs."""
 
+import os
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -45,10 +46,12 @@ class ActionHandler:
         device_id: str | None = None,
         confirmation_callback: Callable[[str], bool] | None = None,
         takeover_callback: Callable[[str], None] | None = None,
+        get_screenshot_path: Callable[[], str | None] | None = None,
     ):
         self.device_id = device_id
         self.confirmation_callback = confirmation_callback or self._default_confirmation
         self.takeover_callback = takeover_callback or self._default_takeover
+        self.get_screenshot_path = get_screenshot_path or (lambda: None)
 
     def execute(
         self, action: dict[str, Any], screen_width: int, screen_height: int
@@ -100,6 +103,7 @@ class ActionHandler:
         handlers = {
             "Launch": self._handle_launch,
             "Tap": self._handle_tap,
+            "Tap_Text": self._handle_tap_text,
             "Type": self._handle_type,
             "Type_Name": self._handle_type,
             "Swipe": self._handle_swipe,
@@ -153,6 +157,85 @@ class ActionHandler:
 
         tap(x, y, self.device_id)
         return ActionResult(True, False)
+
+    def _handle_tap_text(self, action: dict, width: int, height: int) -> ActionResult:
+        """Handle tap by text content using OCR."""
+        text = action.get("text")
+        if not text:
+            return ActionResult(False, False, "No text specified for Tap_Text")
+
+        # Get screenshot path
+        screenshot_path = self.get_screenshot_path()
+        if not screenshot_path or not os.path.exists(screenshot_path):
+            return ActionResult(
+                False,
+                False,
+                f"Screenshot not available for OCR (path: {screenshot_path})",
+            )
+
+        # Try to find text using OCR
+        try:
+            from phone_agent.ocr.text_locator import find_text_center
+
+            center = find_text_center(screenshot_path, text)
+            if center is None:
+                # Fallback: if action has element coordinates, use them
+                element = action.get("element")
+                if element:
+                    x, y = self._convert_relative_to_absolute(element, width, height)
+                    tap(x, y, self.device_id)
+                    return ActionResult(
+                        True,
+                        False,
+                        f"OCR did not find '{text}', used fallback coordinates",
+                    )
+                # If no fallback coordinates, return failure but don't finish
+                # This allows the agent to retry with a different approach
+                return ActionResult(
+                    False,
+                    False,
+                    f"Text '{text}' not found in current screenshot. Please try using Tap with coordinates instead.",
+                )
+
+            # Tap at OCR-found center point
+            tap(center[0], center[1], self.device_id)
+            return ActionResult(True, False)
+
+        except ImportError:
+            # PaddleOCR not installed, fallback to coordinates if available
+            element = action.get("element")
+            if element:
+                x, y = self._convert_relative_to_absolute(element, width, height)
+                tap(x, y, self.device_id)
+                return ActionResult(
+                    True,
+                    False,
+                    "PaddleOCR not installed, used fallback coordinates",
+                )
+            # No fallback, suggest using Tap instead
+            return ActionResult(
+                False,
+                False,
+                f"PaddleOCR not installed. Please use Tap with coordinates instead of Tap_Text for '{text}'.",
+            )
+        except Exception as e:
+            # OCR initialization failed or other error
+            # Try to continue with fallback coordinates if available
+            element = action.get("element")
+            if element:
+                x, y = self._convert_relative_to_absolute(element, width, height)
+                tap(x, y, self.device_id)
+                return ActionResult(
+                    True,
+                    False,
+                    f"OCR failed ({str(e)[:50]}...), used fallback coordinates",
+                )
+            # No fallback, return failure message
+            return ActionResult(
+                False,
+                False,
+                f"OCR error: {str(e)[:100]}. Please try using Tap with coordinates instead.",
+            )
 
     def _handle_type(self, action: dict, width: int, height: int) -> ActionResult:
         """Handle text input action."""
@@ -279,8 +362,24 @@ def parse_action(response: str) -> dict[str, Any]:
         ValueError: If the response cannot be parsed.
     """
     try:
-        # Try to evaluate as Python dict/function call
-        response = response.strip()
+        # Normalize response string
+        response = (response or "").strip()
+
+        # 1) 如果包含 </tool_call> 等尾部标签，先裁掉标签之后的内容
+        if "</tool_call>" in response:
+            response = response.split("</tool_call>", 1)[0].strip()
+
+        # 2) 多行内容时，优先选择以 do(...) / finish(...) 开头的那一行
+        lines = [line.strip() for line in response.splitlines() if line.strip()]
+        for line in lines:
+            if line.startswith("do(") or line.startswith("do(") or line.startswith("do(") or line.startswith("do"):
+                response = line
+                break
+            if line.startswith("finish("):
+                response = line
+                break
+
+        # 3) Try to evaluate as Python dict/function call
         if response.startswith("do"):
             action = eval(response)
         elif response.startswith("finish"):
@@ -290,6 +389,7 @@ def parse_action(response: str) -> dict[str, Any]:
             }
         else:
             raise ValueError(f"Failed to parse action: {response}")
+
         return action
     except Exception as e:
         raise ValueError(f"Failed to parse action: {e}")

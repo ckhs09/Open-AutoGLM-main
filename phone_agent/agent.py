@@ -1,6 +1,7 @@
 """Main PhoneAgent class for orchestrating phone automation."""
 
 import json
+import os
 import traceback
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -72,10 +73,12 @@ class PhoneAgent:
         self.agent_config = agent_config or AgentConfig()
 
         self.model_client = ModelClient(self.model_config)
+        self._last_screenshot_path: str | None = None
         self.action_handler = ActionHandler(
             device_id=self.agent_config.device_id,
             confirmation_callback=confirmation_callback,
             takeover_callback=takeover_callback,
+            get_screenshot_path=lambda: self._last_screenshot_path,
         )
 
         self._context: list[dict[str, Any]] = []
@@ -143,6 +146,9 @@ class PhoneAgent:
         screenshot = get_screenshot(self.agent_config.device_id)
         current_app = get_current_app(self.agent_config.device_id)
 
+        # Update screenshot path for OCR use
+        self._last_screenshot_path = screenshot.path
+
         # Build messages
         if is_first:
             self._context.append(
@@ -189,6 +195,10 @@ class PhoneAgent:
                 traceback.print_exc()
             action = finish(message=response.action)
 
+        # 防止模型输出异常导致 action 不是一个可序列化的 dict（例如函数对象）
+        if not isinstance(action, dict):
+            action = finish(message=str(action))
+
         if self.agent_config.verbose:
             # Print thinking process
             msgs = get_messages(self.agent_config.lang)
@@ -198,7 +208,12 @@ class PhoneAgent:
             print(response.thinking)
             print("-" * 50)
             print(f"🎯 {msgs['action']}:")
-            print(json.dumps(action, ensure_ascii=False, indent=2))
+            try:
+                print(json.dumps(action, ensure_ascii=False, indent=2))
+            except TypeError as e:
+                # 仅影响调试打印，不影响后续动作执行
+                print(f"[WARN] Failed to serialize action for debug: {e}")
+                print(str(action))
             print("=" * 50 + "\n")
 
         # Remove image from context to save space
@@ -215,6 +230,13 @@ class PhoneAgent:
             result = self.action_handler.execute(
                 finish(message=str(e)), screenshot.width, screenshot.height
             )
+
+        # Clean up screenshot file after OCR use (if exists)
+        if screenshot.path and os.path.exists(screenshot.path):
+            try:
+                os.remove(screenshot.path)
+            except Exception:
+                pass  # Ignore cleanup errors
 
         # Add assistant response to context
         self._context.append(

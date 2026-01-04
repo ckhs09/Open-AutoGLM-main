@@ -25,6 +25,7 @@ from openai import OpenAI
 from phone_agent import PhoneAgent
 from phone_agent.adb import ADBConnection, list_devices
 from phone_agent.agent import AgentConfig
+from phone_agent.command_planner import run_multi_step
 from phone_agent.config.apps import list_supported_apps
 from phone_agent.model import ModelConfig
 
@@ -383,6 +384,21 @@ Examples:
     )
 
     parser.add_argument(
+        "--planner",
+        type=str,
+        choices=["off", "llm"],
+        default=os.getenv("PHONE_AGENT_PLANNER_MODE", "llm"),
+        help="Task planner mode: 'llm' for LLM-based multi-step planning, 'off' to disable",
+    )
+
+    parser.add_argument(
+        "--planner-model",
+        type=str,
+        default=os.getenv("PHONE_AGENT_PLANNER_MODEL"),
+        help="Model name for LLM task planner (default: same as --model if not set)",
+    )
+
+    parser.add_argument(
         "task",
         nargs="?",
         type=str,
@@ -505,6 +521,8 @@ def main():
         agent_config=agent_config,
     )
 
+    planner_model = args.planner_model or args.model
+
     # Print header
     print("=" * 50)
     print("Phone Agent - AI-powered phone automation")
@@ -513,6 +531,9 @@ def main():
     print(f"Base URL: {model_config.base_url}")
     print(f"Max Steps: {agent_config.max_steps}")
     print(f"Language: {agent_config.lang}")
+    print(f"Planner Mode: {args.planner}")
+    if args.planner == "llm":
+        print(f"Planner Model: {planner_model}")
 
     # Show device info
     devices = list_devices()
@@ -526,11 +547,17 @@ def main():
     # Run with provided task or enter interactive mode
     if args.task:
         print(f"\nTask: {args.task}\n")
-        result = agent.run(args.task)
+        if args.planner == "llm":
+            result = run_multi_step(agent, args.task, planner_model=planner_model)
+        else:
+            result = agent.run(args.task)
         print(f"\nResult: {result}")
     else:
         # Interactive mode
-        print("\nEntering interactive mode. Type 'quit' to exit.\n")
+        print(
+            "\nEntering interactive mode "
+            f"(planner: {args.planner}). Type 'quit' to exit.\n"
+        )
 
         while True:
             try:
@@ -544,7 +571,10 @@ def main():
                     continue
 
                 print()
-                result = agent.run(task)
+                if args.planner == "llm":
+                    result = run_multi_step(agent, task, planner_model=planner_model)
+                else:
+                    result = agent.run(task)
                 print(f"\nResult: {result}\n")
                 agent.reset()
 
